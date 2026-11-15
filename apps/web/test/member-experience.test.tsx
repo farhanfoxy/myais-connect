@@ -77,7 +77,7 @@ const payable: CurrentPayment = {
     paidAt: null, status: 'NOT_SUBMITTED', submittedAt: null, treasurerRemarks: null, rejectionReason: null },
 };
 
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); delete document.documentElement.dataset.theme; });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.restoreAllMocks(); delete document.documentElement.dataset.theme; });
 beforeEach(() => {
   fixture.state.user.role = 'APPLICANT';
   fixture.refresh.mockClear();
@@ -96,6 +96,13 @@ beforeEach(() => {
   fixture.getCurrentMembership.mockReset().mockResolvedValue(null);
   fixture.listEvents.mockReset().mockResolvedValue([]);
   fixture.listOwnEventRegistrations.mockReset().mockResolvedValue([]);
+  vi.stubGlobal('createImageBitmap', vi.fn().mockResolvedValue({ width: 800, height: 1000, close: vi.fn() }));
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:profile-photo-preview');
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ drawImage: vi.fn() } as unknown as CanvasRenderingContext2D);
+  vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation(callback => {
+    callback(new Blob(['cropped'], { type: 'image/jpeg' }));
+  });
 });
 
 describe('real member dashboard', () => {
@@ -267,13 +274,15 @@ describe('member profile', () => {
     await screen.findByDisplayValue('Universiti Contoh');
     const file = new File(['photo'], 'member.jpg', { type: 'image/jpeg' });
     await user.upload(screen.getByLabelText(/Upload photo/), file);
+    expect(await screen.findByRole('dialog', { name: 'Adjust profile photo' })).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Use cropped photo' }));
     await user.click(screen.getByRole('button', { name: 'Save photo' }));
     await waitFor(() => expect(fixture.finalizeProfilePhotoUpload).toHaveBeenCalledWith('opaque-photo-token'));
     expect(fixture.authorizeProfilePhotoUpload).toHaveBeenCalledWith({
-      originalFileName: 'member.jpg', mimeType: 'image/jpeg', fileSize: 5,
+      originalFileName: 'member-cropped.jpg', mimeType: 'image/jpeg', fileSize: 7,
     });
     expect(fixture.providerUpload).toHaveBeenCalledWith('https://storage.example.test/signed-upload',
-      expect.objectContaining({ method: 'PUT', body: file }));
+      expect.objectContaining({ method: 'PUT', body: expect.objectContaining({ name: 'member-cropped.jpg' }) }));
     expect(await screen.findByText('Profile photo updated.')).toBeTruthy();
     expect(fixture.refresh).toHaveBeenCalledOnce();
   });
@@ -294,9 +303,25 @@ describe('member profile', () => {
     const user = userEvent.setup(); render(<ProfilePage />);
     const current = await screen.findByAltText('Profile photo of Aisyah Rahman');
     await user.upload(screen.getByLabelText(/Change photo/), new File(['png'], 'new.png', { type: 'image/png' }));
+    await user.click(await screen.findByRole('button', { name: 'Use cropped photo' }));
     await user.click(screen.getByRole('button', { name: 'Save photo' }));
     expect(await screen.findByText(/current photo is unchanged/)).toBeTruthy();
     expect(current.getAttribute('src')).toBe('https://legacy.example.test/photo.jpg');
     expect(document.body.textContent).not.toContain('private provider detail');
+  });
+
+  it('lets a member cancel photo adjustment without replacing the current photo', async () => {
+    fixture.getProfile.mockResolvedValue({ ...populatedProfile, photoUrl: 'https://legacy.example.test/photo.jpg' });
+    const user = userEvent.setup(); render(<ProfilePage />);
+    await screen.findByAltText('Profile photo of Aisyah Rahman');
+    await user.upload(screen.getByLabelText(/Change photo/), new File(['photo'], 'new.webp', { type: 'image/webp' }));
+    const zoom = await screen.findByRole('slider', { name: 'Zoom' });
+    fireEvent.change(zoom, { target: { value: '1.5' } });
+    expect((zoom as HTMLInputElement).value).toBe('1.5');
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog', { name: 'Adjust profile photo' })).toBeNull();
+    expect(screen.getByAltText('Profile photo of Aisyah Rahman').getAttribute('src'))
+      .toBe('https://legacy.example.test/photo.jpg');
+    expect(fixture.authorizeProfilePhotoUpload).not.toHaveBeenCalled();
   });
 });

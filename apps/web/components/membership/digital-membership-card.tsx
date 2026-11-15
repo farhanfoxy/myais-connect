@@ -31,13 +31,13 @@ function validatedMembership(value: CurrentMembership | null): CurrentMembership
 }
 
 function MemberPortrait({ photoUrl, name }: Readonly<{ photoUrl: string | null; name: string }>) {
-  const [failed, setFailed] = useState(false);
-  if (!photoUrl || failed) return <span className="membership-card-initials" aria-label={`Initials for ${name}`}>
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  if (!photoUrl || failedUrl === photoUrl) return <span className="membership-card-initials" aria-label={`Initials for ${name}`}>
     {memberInitials(name)}</span>;
   return <span className="membership-card-photo">
     {/* Existing canonical profile photos can be hosted outside the Next.js image allowlist. */}
     {/* eslint-disable-next-line @next/next/no-img-element */}
-    <img src={photoUrl} alt={`Profile photo of ${name}`} onError={() => setFailed(true)} />
+    <img src={photoUrl} alt={`Profile photo of ${name}`} onError={() => setFailedUrl(photoUrl)} />
   </span>;
 }
 
@@ -47,9 +47,8 @@ export function MembershipCardVisual({ membership, profileName, gender, canonica
 }>) {
   const displayName = membershipDisplayName(profileName, canonicalName, gender);
   return <article className="digital-card" aria-labelledby="digital-card-name">
-    <header><div className="digital-card-brand-row"><OfficialMyaisMark className="digital-card-logo" />
-      <span className="digital-card-brand-divider" aria-hidden="true" />
-      <span className="digital-card-product-name"><strong>MyAIS</strong> Connect</span></div></header>
+    <header><span className="digital-card-product-name"><strong>MyAIS</strong> Connect</span>
+      <OfficialMyaisMark className="digital-card-logo" /></header>
     <div className="digital-card-member"><MemberPortrait photoUrl={photoUrl} name={displayName} /><div>
       <p>{membership.membershipTypeName || statusLabel(membership.membershipTypeCode)}</p>
       <h2 id="digital-card-name">{displayName}</h2></div></div>

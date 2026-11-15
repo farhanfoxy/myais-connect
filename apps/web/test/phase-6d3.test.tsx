@@ -51,7 +51,7 @@ describe('digital membership card', () => {
     expect(officialLogo.closest('.official-myais-mark')).toBeTruthy();
     expect(officialLogo.getAttribute('src')).toContain('myais-official-logo.jpg');
     expect(view.container.querySelectorAll('.digital-card img')).toHaveLength(1);
-    expect(view.container.querySelector('.digital-card-brand-row')?.textContent).toBe('MyAIS Connect');
+    expect(view.container.querySelector('.digital-card-product-name')?.textContent).toBe('MyAIS Connect');
     expect(screen.getAllByText('Associate Member').length).toBeGreaterThan(0);
     expect(screen.getAllByText('1 Mar 2026').length).toBeGreaterThan(0);
     expect(screen.getByText('28 Feb 2027')).toBeTruthy();

@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { Buffer } from 'node:buffer';
 import test from 'node:test';
 import { UserRole } from '@myais/database';
 import { AnnouncementsService } from '../dist/announcements/announcements.service.js';
@@ -60,9 +61,16 @@ test('notifications are isolated to the principal and unread mutations cannot cr
 test('membership card PDF is generated only from an owned active membership', async () => {
   const active = { status: 'ACTIVE', membershipNumber: 'MYAIS-2026-000001', membershipTypeName: 'Ordinary Member', startDate: new Date('2026-01-01'),
     expiryDate: new Date('2026-12-31'), membershipType: { name: 'Ordinary Member', active: true },
-    user: { fullName: 'Member Name', email: 'member@example.test', memberProfileByUser: { fullName: 'Member Name' } } };
-  let where; const service = new MembershipsService({ client: { membership: { async findFirst(input) { where = input.where; return active; } } } });
-  const card = await service.downloadOwnCard(user.id); assert.deepEqual(where, { userId: user.id, status: 'ACTIVE' });
+    user: { fullName: 'Member Name', email: 'member@example.test', photoUrl: 'https://legacy.example.test/photo.jpg',
+      profilePhotoObjectKey: 'users/user-id/profile/native-photo', memberProfileByUser: { fullName: 'Member Name' } } };
+  let where; let requestedObjectKey; const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () => new globalThis.Response(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M/wHwAF/gL+X8xL9QAAAABJRU5ErkJggg==', 'base64'),
+    { status: 200, headers: { 'content-type': 'image/png' } });
+  const service = new MembershipsService({ client: { membership: { async findFirst(input) { where = input.where; return active; } } } },
+    { async createDownloadTarget(objectKey) { requestedObjectKey = objectKey;
+      return { downloadUrl: 'https://storage.example.test/signed-native-photo', expiresAt: new Date().toISOString() }; } });
+  const card = await service.downloadOwnCard(user.id); globalThis.fetch = originalFetch;
+  assert.deepEqual(where, { userId: user.id, status: 'ACTIVE' }); assert.equal(requestedObjectKey, active.user.profilePhotoObjectKey);
   assert.equal(card.data.subarray(0, 4).toString(), '%PDF'); assert.match(card.filename, /^MyAIS-Membership-Card-/);
   let requestedUser; const stream = await new MembershipsController({ async downloadOwnCard(userId) { requestedUser = userId; return card; } }).card(user);
   assert.equal(requestedUser, user.id); assert.equal(stream.getHeaders().type, 'application/pdf');

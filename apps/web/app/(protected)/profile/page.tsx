@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Feedback } from '@/components/ui/feedback';
 import { Spinner } from '@/components/ui/spinner';
 import { UserAvatar } from '@/components/ui/user-avatar';
+import { ProfilePhotoCropper } from '@/components/profile-photo-cropper';
 import type { MemberProfileFields, MemberProfileResponse } from '@/lib/api-client';
 import { createMemberApiClient } from '@/lib/member-api';
 import { profilePhotoAccept, uploadProfilePhoto, validateProfilePhoto } from '@/lib/profile-photo-upload';
@@ -76,6 +77,7 @@ export default function ProfilePage() {
   const [loadError, setLoadError] = useState(false);
   const [saveResult, setSaveResult] = useState<'success' | 'error' | null>(null);
   const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const [cropFile, setCropFile] = useState<File | null>(null);
   const [photoPreview, setPhotoPreview] = useState<string | null>(null);
   const [photoStage, setPhotoStage] = useState<'authorizing' | 'uploading' | 'finalizing' | null>(null);
   const [photoMessage, setPhotoMessage] = useState<{ tone: 'success' | 'error'; text: string } | null>(null);
@@ -144,9 +146,15 @@ export default function ProfilePage() {
     if (!file) return;
     const validationError = validateProfilePhoto(file);
     if (validationError) { setPhotoFile(null); setPhotoPreview(null); setPhotoMessage({ tone: 'error', text: validationError }); return; }
+    setCropFile(file);
+  }
+
+  function acceptCrop(file: File) {
+    const validationError = validateProfilePhoto(file);
+    if (validationError) { setCropFile(null); setPhotoMessage({ tone: 'error', text: validationError }); return; }
     let preview: string | null = null;
     try { if (typeof URL.createObjectURL === 'function') preview = URL.createObjectURL(file); } catch { /* Preview is optional. */ }
-    setPhotoPreview(preview); setPhotoFile(file);
+    setCropFile(null); setPhotoPreview(preview); setPhotoFile(file);
   }
 
   async function savePhoto() {
@@ -174,6 +182,7 @@ export default function ProfilePage() {
   const avatarName = form.fullName || response.email;
 
   return <PageContainer className="profile-page">
+    {cropFile && <ProfilePhotoCropper file={cropFile} onCancel={() => setCropFile(null)} onComplete={acceptCrop} />}
     <PageHeading eyebrow="Member profile" title="Profile"
       description="Keep your personal and professional information accurate for membership applications." />
     <section className="profile-overview">
@@ -183,8 +192,9 @@ export default function ProfilePage() {
         <div className="profile-photo-controls"><label className="button button-secondary" aria-disabled={Boolean(photoStage)}>
           <UploadCloud size={15} />{response.photoUrl ? 'Change photo' : 'Upload photo'}
           <input type="file" accept={profilePhotoAccept} disabled={Boolean(photoStage)} onChange={choosePhoto} /></label>
-          {photoFile && <Button type="button" disabled={Boolean(photoStage)} onClick={() => void savePhoto()}>
-            {photoStage ? <><Spinner /> Uploadingâ€¦</> : 'Save photo'}</Button>}</div>
+          {photoFile && <><Button type="button" variant="secondary" disabled={Boolean(photoStage)} onClick={() => {
+            setPhotoFile(null); setPhotoPreview(null); }}>Discard</Button><Button type="button" disabled={Boolean(photoStage)} onClick={() => void savePhoto()}>
+            {photoStage ? <><Spinner /> Uploadingâ€¦</> : 'Save photo'}</Button></>}</div>
         <span>JPEG, PNG or WebP Â· Maximum 5 MB</span>
         <div className="profile-photo-feedback" aria-live="polite">{photoMessage &&
           <span className={photoMessage.tone === 'success' ? 'save-success' : 'save-error'}>{photoMessage.text}</span>}</div>
