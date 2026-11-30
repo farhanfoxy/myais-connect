@@ -49,6 +49,7 @@ export interface MembershipApplicationSummary {
   currentStep: number | null;
   eligibilityScore: number | null;
   eligibilityExplanation: string | null;
+  draftEligibilityAnswers?: EligibilityInput | null;
   latestReviewerRemarks: string | null;
   rejectionReason: string | null;
   submittedAt: string | null;
@@ -527,6 +528,11 @@ export class ApiClient {
     return this.request('/registration/eligibility', { method: 'POST', body: JSON.stringify(input) });
   }
 
+  updateApplicationDraft(id: string, input: { eligibility: EligibilityInput; draftAnswers?: EligibilityInput; requestedMembershipTypeCode: string | null }):
+    Promise<{ application: MembershipApplicationSummary; eligibility: EligibilityResult }> {
+    return this.request(`/applications/${encodeURIComponent(id)}/draft`, { method: 'PATCH', body: JSON.stringify(input) });
+  }
+
   listMembershipTypes(): Promise<MembershipTypeOption[]> {
     return this.request('/registration/membership-types');
   }
@@ -612,7 +618,7 @@ export class ApiClient {
     });
   }
 
-  createApplicationDraft(input: { requestedMembershipTypeCode: string; eligibility: EligibilityInput }) {
+  createApplicationDraft(input: { requestedMembershipTypeCode: string; eligibility: EligibilityInput; draftAnswers?: EligibilityInput }) {
     return this.request<MembershipApplicationSummary>('/applications/draft', {
       method: 'POST', body: JSON.stringify(input),
     });

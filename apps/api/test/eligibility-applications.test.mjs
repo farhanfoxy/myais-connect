@@ -129,6 +129,11 @@ function applicationDatabase({ profile = passingProfile(), types, applications =
         state.applications.push(row);
         return decorate(row);
       },
+      async update({ where, data }) {
+        const row = state.applications.find(value => value.id === where.id);
+        Object.assign(row, data);
+        return decorate(row);
+      },
     },
     async $queryRaw() { state.locks++; return []; },
     async $transaction(work) {
@@ -173,6 +178,25 @@ test('eligibility/application endpoints require auth guards and controllers deri
   await assert.rejects(jwt.canActivate(context({ headers: {} })), error => error.getStatus() === 401);
   assert.throws(() => new ActiveAccountGuard().canActivate(context({ principal: { accountStatus: 'SUSPENDED' } })),
     error => error.getStatus() === 403);
+});
+
+test('draft edits persist answers, clear incompatible choices and reject non-owner or submitted edits', async () => {
+  const database = applicationDatabase({ profile: null, applications: [existingApplication()] });
+  const answers = { malaysianCitizen: true, dateOfBirth: '1990-01-01', residingInMalaysia: true,
+    aisMember: true, aisExpiry: '2099-01-01', aisNumber: 'AIS-42' };
+  const updated = await database.service.updateDraft(ownId, applicationId,
+    { eligibility: answers, requestedMembershipTypeCode: 'ASSOCIATE' });
+  assert.deepEqual(updated.application.draftEligibilityAnswers, answers);
+  assert.equal(updated.application.requestedMembershipType, null);
+  assert.equal(updated.application.recommendedMembershipType.code, 'ORDINARY');
+  const selected = await database.service.updateDraft(ownId, applicationId,
+    { eligibility: answers, requestedMembershipTypeCode: 'LIFETIME' });
+  assert.equal(selected.application.requestedMembershipType.code, 'LIFETIME');
+  await assert.rejects(database.service.updateDraft(otherId, applicationId,
+    { eligibility: answers, requestedMembershipTypeCode: 'LIFETIME' }), error => error.getStatus() === 404);
+  database.state.applications[0].status = 'SUBMITTED';
+  await assert.rejects(database.service.updateDraft(ownId, applicationId,
+    { eligibility: answers, requestedMembershipTypeCode: 'LIFETIME' }), error => error.getStatus() === 409);
 });
 
 test('draft creation server-generates canonical ASSOCIATE, ORDINARY, and LIFETIME fields', async () => {

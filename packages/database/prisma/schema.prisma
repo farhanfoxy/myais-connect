@@ -362,6 +362,7 @@ model MembershipApplication {
   currentStep                   Float?                       @default(1)
   eligibilityScore              Float?
   eligibilityExplanation        String?
+  draftEligibilityAnswers       Json?
   submittedAt                   DateTime?                    @db.Timestamptz(3)
   reviewedAt                    DateTime?                    @db.Timestamptz(3)
   approvedAt                    DateTime?                    @db.Timestamptz(3)

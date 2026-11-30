@@ -71,6 +71,11 @@ export function eligibilityPayload(form: EligibilityForm): EligibilityInput {
   };
 }
 
+function draftAnswers(form: EligibilityForm): EligibilityInput {
+  return { ...eligibilityPayload(form), ...(form.aisNumber ? { aisNumber: form.aisNumber } : {}),
+    ...(form.aisExpiry ? { aisExpiry: form.aisExpiry } : {}) };
+}
+
 function money(value: string | null): string {
   if (value === null) return 'Not specified';
   return new Intl.NumberFormat('en-MY', { style: 'currency', currency: 'MYR' }).format(Number(value));
@@ -107,7 +112,7 @@ function EligibilityStep({ form, setForm, submit, loading, result }: Readonly<{
   form: EligibilityForm; setForm(next: EligibilityForm): void; submit(event: FormEvent<HTMLFormElement>): void;
   loading: boolean; result: EligibilityResult | null;
 }>) {
-  return <section className="wizard-panel"><header className="wizard-panel-heading"><span><ShieldCheck /></span><div>
+  return <section className="wizard-panel content-card"><header className="wizard-panel-heading"><span><ShieldCheck /></span><div>
     <p>Step 1</p><h2>Check your eligibility</h2><small>The MyAIS API evaluates your profile and these answers securely.</small>
   </div></header><form className="eligibility-form" onSubmit={submit}>
     <div className="eligibility-choice-grid">
@@ -149,7 +154,7 @@ function MembershipTypeStep({ types, eligibility, selected, select, create, load
   create(): void; loading: boolean; back(): void;
 }>) {
   const visible = types.filter(type => eligibility.selectableTypeCodes.some(code => code === type.code));
-  return <section className="wizard-panel"><header className="wizard-panel-heading"><span><BadgeCheck /></span><div><p>Step 2</p>
+  return <section className="wizard-panel content-card"><header className="wizard-panel-heading"><span><BadgeCheck /></span><div><p>Step 2</p>
     <h2>Choose a membership type</h2><small>Only server-approved options for your eligibility result are shown.</small></div></header>
     <EligibilityResultCard result={eligibility} /><div className="membership-type-grid" role="radiogroup" aria-label="Membership type">
       {visible.map(type => <button type="button" role="radio" aria-checked={selected === type.code}
@@ -158,22 +163,22 @@ function MembershipTypeStep({ types, eligibility, selected, select, create, load
         <p>{type.code === eligibility.recommendedTypeCode ? 'Recommended' : 'Available'}</p><h3>{type.name}</h3>
         {type.description && <span>{type.description}</span>}<dl><div><dt>Entrance fee</dt><dd>{money(type.entranceFee)}</dd></div>
           <div><dt>Membership fee</dt><dd>{money(type.membershipFee)}</dd></div></dl></button>)}</div>
-    <div className="wizard-actions"><Button variant="secondary" onClick={back}><ArrowLeft size={17} /> Back</Button>
+    <div className="wizard-actions"><Button variant="secondary" onClick={back} disabled={loading}><ArrowLeft size={17} /> Back</Button>
       <Button disabled={!selected || loading} onClick={create}>{loading ? <><LoaderCircle className="spin" size={17} /> Creating draft…</> :
         <>Continue to documents <ArrowRight size={17} /></>}</Button></div></section>;
 }
 
 function DocumentsStep({ documents, uploadStates, uploadErrors, onFile, onDelete, deleting,
-  onDownload, downloading, next }: Readonly<{
+  onDownload, downloading, next, back }: Readonly<{
     documents: ApplicationDocument[];
     uploadStates: Partial<Record<ApplicationDocumentType, UploadStage>>;
     uploadErrors: Partial<Record<ApplicationDocumentType, string>>;
     onFile(type: ApplicationDocumentType, event: ChangeEvent<HTMLInputElement>): void;
     onDelete(document: ApplicationDocument): void; deleting: string | null;
-    onDownload(document: ApplicationDocument): void; downloading: string | null; next(): void;
+    onDownload(document: ApplicationDocument): void; downloading: string | null; next(): void; back(): void;
   }>) {
   const missing = documentRequirements.filter(item => item.required && !documents.some(document => document.documentType === item.type));
-  return <section className="wizard-panel"><header className="wizard-panel-heading"><span><UploadCloud /></span><div><p>Step 3</p>
+  return <section className="wizard-panel content-card"><header className="wizard-panel-heading"><span><UploadCloud /></span><div><p>Step 3</p>
     <h2>Upload supporting documents</h2><small>Files are sent through a short-lived private upload authorization.</small></div></header>
     <div className="private-storage-note"><LockKeyhole size={18} /><span>PDF, JPEG, JPG or PNG · Maximum 5 MB per file · Private access only</span></div>
     <div className="document-requirements">{documentRequirements.map(requirement => {
@@ -199,8 +204,9 @@ function DocumentsStep({ documents, uploadStates, uploadErrors, onFile, onDelete
           {stage && <span className="upload-stage" role="status"><i className={`stage-${stage}`} />Private upload in progress</span>}
           {uploadErrors[requirement.type] && <span className="upload-error" role="alert">{uploadErrors[requirement.type]}</span>}</div>
       </article>;
-    })}</div><div className="wizard-actions"><span>{missing.length ? `${missing.length} required document${missing.length === 1 ? '' : 's'} still missing.` :
-      'All required document types are present.'}</span><Button onClick={next}>Review application <ArrowRight size={17} /></Button></div></section>;
+    })}</div><p className={cn('document-requirement-summary', missing.length && 'is-missing')} role="status">{missing.length ? `${missing.length} required document${missing.length === 1 ? '' : 's'} still missing.` :
+      'All required document types are present.'}</p><div className="wizard-actions"><Button variant="secondary" onClick={back}><ArrowLeft size={17} /> Back to membership type</Button>
+      <Button onClick={next}>Review application <ArrowRight size={17} /></Button></div></section>;
 }
 
 function ReviewStep({ application, profile, documents, declaration, setDeclaration, back, submit, submitting, error }: Readonly<{
@@ -209,7 +215,7 @@ function ReviewStep({ application, profile, documents, declaration, setDeclarati
 }>) {
   const missing = documentRequirements.filter(item => item.required && !documents.some(document => document.documentType === item.type));
   const profileComplete = profile.profile.profileCompletionPercentage === 100;
-  return <section className="wizard-panel"><header className="wizard-panel-heading"><span><FileCheck2 /></span><div><p>Step 4</p>
+  return <section className="wizard-panel content-card"><header className="wizard-panel-heading"><span><FileCheck2 /></span><div><p>Step 4</p>
     <h2>Review and submit</h2><small>Confirm your profile, membership choice and private documents.</small></div></header>
     <div className="review-grid"><section><h3><UserRound size={18} /> Applicant</h3><dl><div><dt>Name</dt><dd>{profile.profile.fullName ?? 'Not provided'}</dd></div>
       <div><dt>Email</dt><dd>{profile.email}</dd></div><div><dt>Profile completeness</dt><dd>{profile.profile.profileCompletionPercentage}%</dd></div></dl>
@@ -227,7 +233,7 @@ function ReviewStep({ application, profile, documents, declaration, setDeclarati
       onChange={event => setDeclaration(event.target.checked)} /><span><strong>I confirm that the information and documents provided are accurate.</strong>
       <small>This declaration is required before the server can accept your application.</small></span></label>
     {error && <div className="submission-error" role="alert"><AlertCircle size={18} />{error}</div>}
-    <div className="wizard-actions"><Button variant="secondary" onClick={back}><ArrowLeft size={17} /> Back to documents</Button>
+    <div className="wizard-actions"><Button variant="secondary" onClick={back} disabled={submitting}><ArrowLeft size={17} /> Back to documents</Button>
       <Button onClick={submit} disabled={!declaration || missing.length > 0 || !profileComplete || submitting}>
         {submitting ? <><LoaderCircle className="spin" size={17} /> Submitting…</> : <>Submit application <ArrowRight size={17} /></>}</Button></div></section>;
 }
@@ -297,6 +303,7 @@ export function ApplicationWizard() {
   const [downloading, setDownloading] = useState<string | null>(null);
   const [declaration, setDeclaration] = useState(false);
   const [submissionError, setSubmissionError] = useState('');
+  const [selectionNotice, setSelectionNotice] = useState('');
 
   useEffect(() => {
     if (state.status !== 'authenticated') return;
@@ -310,9 +317,22 @@ export function ApplicationWizard() {
         if (latest) {
           setApplication(latest); setHistorical(!current && terminalStatuses.has(latest.status));
           if (latest.status === 'DRAFT') {
-            const nextDocuments = await api.listApplicationDocuments(latest.id);
+            const saved = latest.draftEligibilityAnswers;
+            const fallback = eligibilityFromProfile(nextProfile);
+            const form = saved ? { malaysianCitizen: saved.malaysianCitizen ?? false, dateOfBirth: saved.dateOfBirth ?? '',
+              residingInMalaysia: saved.residingInMalaysia ?? false, aisMember: saved.aisMember ?? false,
+              aisNumber: saved.aisNumber ?? '', aisExpiry: saved.aisExpiry ?? '' } : fallback;
+            const [nextDocuments, nextEligibility] = await Promise.all([
+              api.listApplicationDocuments(latest.id), api.evaluateEligibility(eligibilityPayload(form)),
+            ]);
             if (!active) return;
-            setDocuments(nextDocuments); setStep(3); setHistorical(false);
+            setEligibilityForm(form); setEligibility(nextEligibility);
+            const requested = latest.requestedMembershipType?.code ?? null;
+            const validSelection = requested && nextEligibility.selectableTypeCodes.some(code => code === requested);
+            setSelectedType(validSelection ? requested : null);
+            if (!validSelection) setSelectionNotice('Your previous membership selection is no longer available. Please choose an eligible type.');
+            else if (!saved) setSelectionNotice('This draft was created before eligibility answers were saved. Please review your answers.');
+            setDocuments(nextDocuments); setStep(validSelection ? 3 : 2); setHistorical(false);
           }
         }
       }).catch(() => { if (active) setPageError('We could not load your application information. Please try again.'); })
@@ -337,9 +357,30 @@ export function ApplicationWizard() {
     <PageHeading eyebrow="Membership" title={pageTitle} description="Your latest MyAIS membership application." />
     <ReadOnlyApplication application={application} historical={historical} /></PageContainer>;
 
+  function goBack() {
+    setStep(current => steps[steps.findIndex(item => item.number === current) - 1]?.number ?? current);
+  }
+
   async function evaluate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setWorking(true); setPageError('');
-    try { const result = await memberApi.evaluateEligibility(eligibilityPayload(currentEligibilityForm)); setEligibility(result); setStep(2); }
+    try {
+      if (draft) {
+        const result = await memberApi.updateApplicationDraft(draft.id, { eligibility: eligibilityPayload(currentEligibilityForm),
+          draftAnswers: draftAnswers(currentEligibilityForm), requestedMembershipTypeCode: selectedType });
+        setApplication(result.application); setEligibility(result.eligibility);
+        const savedSelection = result.application.requestedMembershipType?.code ?? null;
+        if (selectedType && !savedSelection) setSelectionNotice('Your previous membership selection is no longer available. Please choose an eligible type.');
+        else setSelectionNotice('');
+        setSelectedType(savedSelection);
+      } else {
+        const result = await memberApi.evaluateEligibility(eligibilityPayload(currentEligibilityForm));
+        setEligibility(result);
+        if (selectedType && !result.selectableTypeCodes.some(code => code === selectedType)) {
+          setSelectedType(null); setSelectionNotice('Your previous membership selection is no longer available. Please choose an eligible type.');
+        }
+      }
+      setStep(2);
+    }
     catch { setPageError('We could not check eligibility right now. Please try again.'); }
     finally { setWorking(false); }
   }
@@ -348,9 +389,20 @@ export function ApplicationWizard() {
     if (!eligibility || !selectedType) return;
     setWorking(true); setPageError('');
     try {
-      const next = await memberApi.createApplicationDraft({ requestedMembershipTypeCode: selectedType,
-        eligibility: eligibilityPayload(currentEligibilityForm) });
-      setApplication(next); setDocuments(await memberApi.listApplicationDocuments(next.id)); setStep(3);
+      if (draft) {
+        const result = await memberApi.updateApplicationDraft(draft.id, { requestedMembershipTypeCode: selectedType,
+          eligibility: eligibilityPayload(currentEligibilityForm), draftAnswers: draftAnswers(currentEligibilityForm) });
+        setApplication(result.application); setEligibility(result.eligibility);
+        if (!result.application.requestedMembershipType) {
+          setSelectedType(null); setSelectionNotice('Your previous membership selection is no longer available. Please choose an eligible type.');
+          return;
+        }
+      } else {
+        const next = await memberApi.createApplicationDraft({ requestedMembershipTypeCode: selectedType,
+          eligibility: eligibilityPayload(currentEligibilityForm), draftAnswers: draftAnswers(currentEligibilityForm) });
+        setApplication(next); setDocuments(await memberApi.listApplicationDocuments(next.id));
+      }
+      setSelectionNotice(''); setStep(3);
     } catch { setPageError('We could not create your application draft. Please review your selection and try again.'); }
     finally { setWorking(false); }
   }
@@ -401,16 +453,17 @@ export function ApplicationWizard() {
     <ProfileRequirement profile={applicationProfile} />
     {pageError && <div className="application-inline-error" role="alert"><AlertCircle size={17} />{pageError}</div>}
     <WizardProgress current={step} />
+    {selectionNotice && <div className="application-inline-error" role="status">{selectionNotice}</div>}
     {step === 1 && <EligibilityStep form={currentEligibilityForm} setForm={setEligibilityForm} submit={evaluate}
       loading={working} result={eligibility} />}
     {step === 2 && eligibility && <MembershipTypeStep types={types} eligibility={eligibility} selected={selectedType}
-      select={setSelectedType} create={() => void createDraft()} loading={working} back={() => setStep(1)} />}
+      select={setSelectedType} create={() => void createDraft()} loading={working} back={goBack} />}
     {step === 3 && draft && <DocumentsStep documents={documents} uploadStates={uploadStates}
       uploadErrors={uploadErrors} onFile={(type, event) => void chooseFile(type, event)}
       onDelete={document => void deleteDocument(document)} deleting={deleting}
-      onDownload={document => void downloadDocument(document)} downloading={downloading} next={() => setStep(4)} />}
+      onDownload={document => void downloadDocument(document)} downloading={downloading} next={() => setStep(4)} back={goBack} />}
     {step === 4 && draft && <ReviewStep application={draft} profile={applicationProfile} documents={documents}
-      declaration={declaration} setDeclaration={setDeclaration} back={() => setStep(3)} submit={() => void submit()}
+      declaration={declaration} setDeclaration={setDeclaration} back={goBack} submit={() => void submit()}
       submitting={working} error={submissionError} />}
   </PageContainer>;
 }

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
 import { ActiveAccountGuard } from '../auth/active-account.guard.js';
 import type { CanonicalPrincipal } from '../auth/auth.types.js';
 import { CurrentUser } from '../auth/current-user.decorator.js';
@@ -28,6 +28,11 @@ export class MembershipApplicationsController {
   @Post(':id/submit')
   submitOwn(@CurrentUser() user: CanonicalPrincipal, @Param('id') id: string, @Body() input: unknown) {
     return this.applications.submitOwn(user.id, id, input);
+  }
+
+  @Patch(':id/draft')
+  updateDraft(@CurrentUser() user: CanonicalPrincipal, @Param('id') id: string, @Body() input: unknown) {
+    return this.applications.updateDraft(user.id, id, input);
   }
 
   @Get(':id')

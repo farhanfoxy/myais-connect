@@ -67,6 +67,13 @@ export const eligibilityOverridesSchema = z.object({
 export const draftMembershipApplicationInputSchema = z.object({
   requestedMembershipTypeCode: z.enum(['ORDINARY', 'LIFETIME', 'ASSOCIATE', 'HONORARY']),
   eligibility: eligibilityOverridesSchema.optional(),
+  draftAnswers: eligibilityOverridesSchema.optional(),
+}).strict();
+
+export const updateDraftApplicationInputSchema = z.object({
+  eligibility: eligibilityOverridesSchema,
+  draftAnswers: eligibilityOverridesSchema.optional(),
+  requestedMembershipTypeCode: z.enum(['ORDINARY', 'LIFETIME', 'ASSOCIATE', 'HONORARY']).nullable(),
 }).strict();
 
 export const uuidPathSchema = z.string().uuid('Invalid application ID');

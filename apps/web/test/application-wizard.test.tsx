@@ -10,7 +10,7 @@ import { ApplicationUploadError, uploadApplicationDocument, validateApplicationF
 
 const fixture = vi.hoisted(() => ({
   getProfile: vi.fn(), listMembershipTypes: vi.fn(), getCurrentApplication: vi.fn(), listApplications: vi.fn(),
-  listApplicationDocuments: vi.fn(), evaluateEligibility: vi.fn(), createApplicationDraft: vi.fn(),
+  listApplicationDocuments: vi.fn(), evaluateEligibility: vi.fn(), createApplicationDraft: vi.fn(), updateApplicationDraft: vi.fn(),
   authorizeApplicationDocumentUpload: vi.fn(), finalizeApplicationDocumentUpload: vi.fn(),
   deleteApplicationDocument: vi.fn(), getApplicationDocumentDownload: vi.fn(), submitApplication: vi.fn(),
   state: { status: 'authenticated' as const, user: { id: 'user-1', email: 'member@example.test',
@@ -23,6 +23,7 @@ vi.mock('@/lib/member-api', () => ({ createMemberApiClient: () => ({
   getCurrentApplication: fixture.getCurrentApplication, listApplications: fixture.listApplications,
   listApplicationDocuments: fixture.listApplicationDocuments, evaluateEligibility: fixture.evaluateEligibility,
   createApplicationDraft: fixture.createApplicationDraft,
+  updateApplicationDraft: fixture.updateApplicationDraft,
   authorizeApplicationDocumentUpload: fixture.authorizeApplicationDocumentUpload,
   finalizeApplicationDocumentUpload: fixture.finalizeApplicationDocumentUpload,
   deleteApplicationDocument: fixture.deleteApplicationDocument,
@@ -76,6 +77,7 @@ beforeEach(() => {
   fixture.listApplicationDocuments.mockReset().mockResolvedValue(documents);
   fixture.evaluateEligibility.mockReset().mockResolvedValue(eligibility);
   fixture.createApplicationDraft.mockReset().mockResolvedValue(application());
+  fixture.updateApplicationDraft.mockReset().mockResolvedValue({ application: application(), eligibility });
   fixture.authorizeApplicationDocumentUpload.mockReset(); fixture.finalizeApplicationDocumentUpload.mockReset();
   fixture.deleteApplicationDocument.mockReset().mockResolvedValue({ deleted: true });
   fixture.getApplicationDocumentDownload.mockReset().mockResolvedValue({ downloadUrl: 'https://storage.example/private?token=temporary', expiresAt: 'soon' });
@@ -86,9 +88,29 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('application initialization and eligibility', () => {
+  it('uses the semantic content-card surface for every editable wizard step', async () => {
+    const user = userEvent.setup(); render(<ApplicationWizard />);
+    const expectSurface = async (name: string) => {
+      const heading = await screen.findByRole('heading', { name });
+      const panel = heading.closest('section');
+      expect(panel?.classList.contains('wizard-panel')).toBe(true);
+      expect(panel?.classList.contains('content-card')).toBe(true);
+    };
+
+    await expectSurface('Check your eligibility');
+    await user.click(screen.getByRole('button', { name: /Check eligibility/ }));
+    await expectSurface('Choose a membership type');
+    await user.click(screen.getByRole('radio', { name: /Associate Member/ }));
+    await user.click(screen.getByRole('button', { name: /Continue to documents/ }));
+    await expectSurface('Upload supporting documents');
+    await user.click(screen.getByRole('button', { name: /Review application/ }));
+    await expectSurface('Review and submit');
+  });
+
   it('starts at eligibility when no current or historical application exists', async () => {
     render(<ApplicationWizard />);
     expect(await screen.findByText('Check your eligibility')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /back/i })).toBeNull();
     expect(fixture.createApplicationDraft).not.toHaveBeenCalled();
   });
 
@@ -146,7 +168,8 @@ describe('application initialization and eligibility', () => {
     await user.click(associate); expect(associate.getAttribute('aria-checked')).toBe('true');
     await user.click(screen.getByRole('button', { name: /Continue to documents/ }));
     expect(fixture.createApplicationDraft).toHaveBeenCalledWith({ requestedMembershipTypeCode: 'ASSOCIATE',
-      eligibility: { malaysianCitizen: true, dateOfBirth: '1990-01-01', residingInMalaysia: true, aisMember: false } });
+      eligibility: { malaysianCitizen: true, dateOfBirth: '1990-01-01', residingInMalaysia: true, aisMember: false },
+      draftAnswers: { malaysianCitizen: true, dateOfBirth: '1990-01-01', residingInMalaysia: true, aisMember: false } });
     expect(await screen.findByText('Upload supporting documents')).toBeTruthy();
   });
 
@@ -163,6 +186,34 @@ describe('application initialization and eligibility', () => {
     expect(await screen.findByText('Complete your profile before submitting')).toBeTruthy();
     expect(screen.getByRole('link', { name: /Complete profile/ }).getAttribute('href')).toBe('/profile');
     expect(screen.getByRole('button', { name: /Check eligibility/ })).toBeTruthy();
+  });
+});
+
+describe('draft back navigation', () => {
+  it('returns one step at a time and preserves saved answers, selection and documents', async () => {
+    fixture.getCurrentApplication.mockResolvedValue({ ...application(), draftEligibilityAnswers: {
+      malaysianCitizen: false, dateOfBirth: '1988-02-01', residingInMalaysia: false, aisMember: true,
+      aisNumber: 'AIS-42', aisExpiry: '2030-01-01' } });
+    const user = userEvent.setup(); render(<ApplicationWizard />);
+    await user.click(await screen.findByRole('button', { name: /back to membership type/i }));
+    expect(screen.getByRole('radio', { name: /Associate Member/ }).getAttribute('aria-checked')).toBe('true');
+    await user.click(screen.getByRole('button', { name: /^back$/i }));
+    expect((screen.getByLabelText('AIS membership number') as HTMLInputElement).value).toBe('AIS-42');
+    expect((screen.getByLabelText('Date of birth') as HTMLInputElement).value).toBe('1988-02-01');
+    expect(fixture.updateApplicationDraft).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: /check eligibility/i }));
+    await user.click(screen.getByRole('button', { name: /continue to documents/i }));
+    expect(await screen.findByText('identity.pdf')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: /review application/i }));
+    await user.click(screen.getByRole('button', { name: /back to documents/i }));
+    expect(screen.getByText('identity.pdf')).toBeTruthy();
+  });
+
+  it('does not offer editable navigation after submission', async () => {
+    fixture.getCurrentApplication.mockResolvedValue(application('SUBMITTED'));
+    render(<ApplicationWizard />);
+    await screen.findByText('MYAIS-APP-2026-000042');
+    expect(screen.queryByRole('button', { name: /back/i })).toBeNull();
   });
 });
 

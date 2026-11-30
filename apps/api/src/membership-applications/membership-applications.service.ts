@@ -3,11 +3,20 @@ import {
   draftMembershipApplicationInputSchema,
   memberProfileInputSchema,
   submitMembershipApplicationSchema,
+  updateDraftApplicationInputSchema,
   uuidPathSchema,
 } from '@myais/validation';
 import type { Prisma } from '@myais/database';
 import { PrismaService } from '../database/prisma.service.js';
 import { EligibilityService } from '../eligibility/eligibility.service.js';
+import type { EligibilityOverrides } from '@myais/validation';
+
+function effectiveAnswers(eligibility: EligibilityOverrides, answers?: EligibilityOverrides): EligibilityOverrides {
+  if (!answers) return eligibility;
+  const { aisNumber, aisExpiry, ...rest } = answers;
+  return answers.aisMember ? { ...rest, ...(aisNumber?.trim() ? { aisNumber: aisNumber.trim() } : {}),
+    ...(aisExpiry ? { aisExpiry } : {}) } : rest;
+}
 
 const terminalStatuses = ['ACTIVE', 'REJECTED', 'EXPIRED', 'TERMINATED'] as const;
 const myaisBusinessTimeZone = 'Asia/Kuala_Lumpur';
@@ -29,6 +38,7 @@ const applicationSelect = {
   recommendedMembershipTypeCode: true,
   eligibilityScore: true,
   eligibilityExplanation: true,
+  draftEligibilityAnswers: true,
   latestReviewerRemarks: true,
   rejectionReason: true,
   status: true,
@@ -78,6 +88,7 @@ function safeApplication(record: ApplicationRecord) {
     } : null,
     eligibilityScore: record.eligibilityScore,
     eligibilityExplanation: record.eligibilityExplanation,
+    draftEligibilityAnswers: record.status === 'DRAFT' ? record.draftEligibilityAnswers ?? null : null,
     latestReviewerRemarks: record.latestReviewerRemarks ?? null,
     rejectionReason: record.rejectionReason ?? null,
     status: record.status,
@@ -152,7 +163,7 @@ export class MembershipApplicationsService {
       const result = await this.eligibility.evaluateWithClient(
         transaction,
         userId,
-        request.eligibility ?? {},
+        effectiveAnswers(request.eligibility ?? {}, request.draftAnswers),
       );
       if (!result.selectableTypeCodes.some(code => code === request.requestedMembershipTypeCode)) {
         throw new BadRequestException('Requested membership type is not selectable for this eligibility result');
@@ -183,12 +194,46 @@ export class MembershipApplicationsService {
           recommendedMembershipTypeCode: recommendedType.code,
           eligibilityScore: result.score,
           eligibilityExplanation: result.explanation,
+          draftEligibilityAnswers: request.draftAnswers ?? request.eligibility ?? {},
           status: 'DRAFT',
           currentStep: 2,
         },
         select: applicationSelect,
       });
       return safeApplication(created);
+    });
+  }
+
+  async updateDraft(userId: string, applicationIdInput: string, input: unknown) {
+    const id = uuidPathSchema.safeParse(applicationIdInput);
+    const parsed = updateDraftApplicationInputSchema.safeParse(input);
+    if (!id.success || !parsed.success) throw new BadRequestException('Invalid draft application input');
+    return this.prisma.client.$transaction(async transaction => {
+      await transaction.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${id.data}, 2))::text AS "lock"`;
+      const existing = await transaction.membershipApplication.findFirst({
+        where: { id: id.data, userId }, select: { id: true, status: true },
+      });
+      if (!existing) throw new NotFoundException('Application not found');
+      if (existing.status !== 'DRAFT') throw new ConflictException('Only a draft application can be edited');
+      const result = await this.eligibility.evaluateWithClient(transaction, userId,
+        effectiveAnswers(parsed.data.eligibility, parsed.data.draftAnswers));
+      const code = parsed.data.requestedMembershipTypeCode;
+      const requested = code && result.selectableTypeCodes.some(value => value === code)
+        ? await transaction.membershipType.findUnique({ where: { code }, select: { id: true, code: true, active: true, applicantSelectable: true } }) : null;
+      const recommended = await transaction.membershipType.findUnique({
+        where: { code: result.recommendedTypeCode }, select: { id: true, active: true },
+      });
+      if (!recommended?.active) throw new ConflictException('Recommended membership type is unavailable');
+      const validRequested = requested?.active && requested.applicantSelectable ? requested : null;
+      const updated = await transaction.membershipApplication.update({
+        where: { id: id.data },
+        data: { draftEligibilityAnswers: parsed.data.draftAnswers ?? parsed.data.eligibility, requestedMembershipTypeId: validRequested?.id ?? null,
+          requestedMembershipTypeCode: validRequested?.code ?? null, recommendedMembershipTypeId: recommended.id,
+          recommendedMembershipTypeCode: result.recommendedTypeCode, eligibilityScore: result.score,
+          eligibilityExplanation: result.explanation },
+        select: applicationSelect,
+      });
+      return { application: safeApplication(updated), eligibility: result };
     });
   }
 
